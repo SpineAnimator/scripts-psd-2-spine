@@ -77,3 +77,20 @@ test('normalizes ag-psd 0..255 group opacity as well as normalized 0..1 opacity'
   assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:1}),false);
   assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:0.5}),true);
 });
+
+
+test('bounds overlap analysis memory to the same 25-megapixel safety ceiling as PSD parsing',()=>{
+  const a=layer(0,0,1,1,[255,0,0,255]);
+  const b=layer(5000,5000,1,1,[0,0,255,255]);
+  assert.throws(()=>hasOverlappingAlpha([a,b]),/25-megapixel/);
+});
+
+test('handles the maximum supported layer count without pairwise full-canvas scans',()=>{
+  const layers=Array.from({length:250},(_,index)=>{
+    const data=new Uint8ClampedArray(64*64*4);
+    const pixel=index;
+    data[pixel*4+3]=255;
+    return {x:0,y:0,width:64,height:64,data};
+  });
+  assert.equal(hasOverlappingAlpha(layers),false);
+});
