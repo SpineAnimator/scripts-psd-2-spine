@@ -137,7 +137,10 @@
             (ignoreBg&&String(node.name||'').toLowerCase()==='background'))continue;
           const child=renderNode(node);
           const data=child.getContext('2d',{willReadFrequently:true}).getImageData(0,0,child.width,child.height).data;
-          layers.push({x:Number(node.left||0),y:Number(node.top||0),width:child.width,height:child.height,data});
+          // Nested groups are already rendered on the full PSD canvas; applying their
+          // group bounds again would shift their pixels twice in the parent composite.
+          const isNestedGroup=Array.isArray(node.children)&&node.children.length>0;
+          layers.push({x:isNestedGroup?0:Number(node.left||0),y:isNestedGroup?0:Number(node.top||0),width:child.width,height:child.height,data});
         }
         const pixels=window.SAGroupComposition.compositeIsolatedGroup(layers,psd.width,psd.height,1);
         const canvas=document.createElement('canvas');canvas.width=psd.width;canvas.height=psd.height;
