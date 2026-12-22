@@ -44,3 +44,12 @@ test('rejects malformed buffers and invalid opacity',()=>{
   assert.throws(()=>hasOverlappingAlpha([layer(0,0,1,1,[0,0,0])]),/Invalid RGBA/);
   assert.throws(()=>compositeIsolatedGroup([],1,1,1.1),/opacity/);
 });
+
+test('flags non-unit opacity on groups for fail-closed parser handling',()=>{
+  const {hasNonUnitGroupOpacity}=require('../group-composition.js');
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:0.5}),true);
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:1}),false);
+  assert.equal(hasNonUnitGroupOpacity({children:[{}]}),false);
+  assert.equal(hasNonUnitGroupOpacity({opacity:0.5}),false);
+  assert.equal(hasNonUnitGroupOpacity({children:[],opacity:0.5}),false);
+});
