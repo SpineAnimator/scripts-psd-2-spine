@@ -19,16 +19,16 @@ test('hidden layers and hidden folders are excluded as a mandatory import invari
 test('background PSD layers remain in the source map when excluded from animation', () => {
   assert.doesNotMatch(app, /if\s*\(ignoreBg\s*&&[\s\S]{0,120}?\)\s*continue/);
   assert.match(app, /record\.excludedReason\s*=\s*['"]background-layer['"]/);
-  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],\x27background-layer\x27,effectiveOpacity\)/);
+  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],\x27background-layer\x27,effectiveOpacity,suppressAttachments\)/);
   assert.match(page, /Exclude Background layer from animation/);
 });
 
 test('ignored and Background groups preserve descendants without animating them', () => {
-  assert.match(app, /function walk\(group,depth=0,parentVisible=true,groupPath=\[\],inheritedExcludedReason=null,parentOpacity=1\)/);
+  assert.match(app, /function walk\(group,depth=0,parentVisible=true,groupPath=\[\],inheritedExcludedReason=null,parentOpacity=1,suppressAttachments=false\)/);
   assert.match(app, /record\.excludedReason=exclusionReason/);
-  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],'ignore-tag',effectiveOpacity\)/);
-  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],'background-layer',effectiveOpacity\)/);
-  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],exclusionReason,effectiveOpacity\)/);
+  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],'ignore-tag',effectiveOpacity,suppressAttachments\)/);
+  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],'background-layer',effectiveOpacity,suppressAttachments\)/);
+  assert.match(app, /walk\(layer,depth\+1,visible,\[\.\.\.groupPath,sourceName\],exclusionReason,effectiveOpacity,suppressAttachments\)/);
 });
 
 
@@ -63,7 +63,11 @@ test('translucent groups are allowed only when child alpha is disjoint',()=>{
   assert.match(page,/\.\/group-composition\.js\?v=20261222c/);
   assert.match(app,/Mandatory PSD group-composition safety check failed to load/);
   assert.match(app,/hasNonUnitGroupOpacity\(layer\)/);
-  assert.match(app,/isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing/);
+  assert.match(app,/function renderIsolatedGroup\(group\)/);
+  assert.match(app,/isIsolatedGroupComposite:true/);
+  assert.match(app,/record\.kind='group-composite'/);
+  assert.match(app,/compositeIsolatedGroup\(\[\{x:0,y:0,width:inner\.width,height:inner\.height,data\}\],inner\.width,inner\.height,opacity\)/);
+  assert.doesNotMatch(app,/isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing/);
 });
 
 
