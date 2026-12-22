@@ -222,7 +222,6 @@
         if(!Number.isFinite(effectiveOpacity)||effectiveOpacity<0||effectiveOpacity>1)addUnsupported(sourceName,'effective group/layer opacity is outside 0..1');
         const isGroup=Array.isArray(layer.children)&&layer.children.length>0;
         const needsIsolatedComposite=isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer)&&!canDistributeGroupOpacity(layer,visible);
-        if(needsIsolatedComposite&&suppressAttachments)addUnsupported(sourceName,'nested isolated group compositing is handled by its parent attachment');
         const left=Number(layer.left||0),top=Number(layer.top||0);
         const rawCanvas=isGroup?null:canvasOf(layer.imageData||layer.canvas||layer);
         const sourceBounds={x:left,y:top,width:rawCanvas?.width||Math.max(0,Number(layer.right||left)-left),height:rawCanvas?.height||Math.max(0,Number(layer.bottom||top)-top)};
