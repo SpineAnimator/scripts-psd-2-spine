@@ -6,7 +6,13 @@
       throw new TypeError('Invalid RGBA layer geometry or pixel buffer.');
   }
   function hasOverlappingAlpha(layers){
-    for(const layer of layers)validateLayer(layer);
+    let scannedPixels=0;
+    for(const layer of layers){
+      validateLayer(layer);
+      scannedPixels+=layer.width*layer.height;
+      if(!Number.isSafeInteger(scannedPixels)||scannedPixels>25000000)
+        throw new RangeError('Group overlap analysis exceeds the 25-megapixel pixel-work limit.');
+    }
     if(layers.length<2)return false;
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const layer of layers){
