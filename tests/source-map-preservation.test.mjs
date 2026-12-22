@@ -79,3 +79,8 @@ test('isolated group opacity is distributed only when visible child alpha does n
   assert.match(app,/catch\(_\)\{return false;\}/);
   assert.match(app,/toLowerCase\(\)==='pass through'/);
 });
+
+test('nested isolated groups are not translated twice after full-canvas compositing',()=>{
+  assert.match(app,/const isNestedGroup=Array\.isArray\(node\.children\)&&node\.children\.length>0/);
+  assert.match(app,/x:isNestedGroup\?0:Number\(node\.left\|\|0\),y:isNestedGroup\?0:Number\(node\.top\|\|0\)/);
+});
