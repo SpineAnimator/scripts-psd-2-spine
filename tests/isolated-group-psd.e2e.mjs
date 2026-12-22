@@ -56,7 +56,7 @@ try {
       parsedChildAlpha:[top.data[3],bottom.data[3]]
     };
   });
-  assert.equal(result.groupOpacity,0.5);
+  assert.ok(Math.abs(result.groupOpacity-(128/255))<1e-9,"ag-psd stores 50% opacity as byte 128/255");
   assert.equal(result.childCount,2);
   assert.equal(result.overlap,true,"fixture must contain genuinely overlapping opaque children");
   assert.deepEqual(result.parsedChildAlpha,[255,255]);
