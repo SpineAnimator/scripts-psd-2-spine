@@ -31,6 +31,8 @@ try {
     const px=(rgba)=>({width:1,height:1,data:Uint8Array.from(rgba)});
     const source={
       width:1,height:1,
+      // Supply the authoritative merged composite; ag-psd otherwise writes a default opaque-black composite.
+      imageData:px([255,0,0,128]),
       children:[{
         name:"isolated half-opacity group",opacity:0.5,blendMode:"normal",children:[
           {name:"top red",left:0,top:0,right:1,bottom:1,imageData:px([255,0,0,255])},
