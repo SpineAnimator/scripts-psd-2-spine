@@ -46,7 +46,7 @@ main{flex:1;min-height:0;padding:20px 22px 14px}.intro{display:flex;align-items:
 .panel{min-width:0;min-height:540px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;position:relative}
 .panel.hidden-panel{display:none}.workspace.has-file .panel.hidden-panel{display:flex;animation:panelIn .48s both}@keyframes panelIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:translateX(0)}}
 .panel-head{height:48px;min-height:48px;padding:0 15px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:.04em}.panel-head small{font-size:10px;font-weight:400;color:var(--muted);letter-spacing:0}.panel-body{padding:15px;display:flex;flex-direction:column;gap:14px;min-height:0;flex:1}
-.dropzone{min-height:190px;border:1px dashed #55555a;background:#151517;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:18px;position:relative;transition:.2s;cursor:pointer}.dropzone:hover,.dropzone.drag{border-color:var(--orange);background:#ff741c0b}.upload-icon{width:40px;height:40px;border:1px solid #4a4a4e;display:grid;place-items:center;color:var(--orange);font-size:20px;margin-bottom:12px}.dropzone strong{font-size:13px;font-weight:600}.dropzone p{font-size:11px;line-height:1.55;color:var(--muted);max-width:250px;margin:7px 0 0}.dropzone input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.dropzone{min-height:190px;border:1px dashed #55555a;background:#151517;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:18px;position:relative;transition:.2s;cursor:pointer}.dropzone:hover,.dropzone.drag{border-color:var(--orange);background:#ff741c0b}.upload-icon{width:40px;height:40px;border:1px solid #4a4a4e;display:grid;place-items:center;color:var(--orange);font-size:20px;margin-bottom:12px}.dropzone strong{font-size:13px;font-weight:600}.dropzone p{font-size:11px;line-height:1.55;color:var(--muted);max-width:250px;margin:7px 0 0}.dropzone input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.remote-source{border:1px solid var(--line);background:#141416;padding:10px}.remote-label{font-size:10px;letter-spacing:.12em;color:var(--muted);margin-bottom:8px;text-transform:uppercase}.remote-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}.remote-row input{width:100%;min-width:0;background:#101012;border:1px solid #414146;color:var(--text);padding:9px;font-size:10px;outline:none}.remote-row input:focus{border-color:var(--orange)}.remote-row button{padding:9px 10px;font-size:10px}.remote-help{font-size:10px;line-height:1.45;color:var(--muted);margin:7px 0 0}
 .file-info{border:1px solid var(--line);background:#141416;padding:11px;display:none}.file-info.show{display:block}.file-row{display:flex;align-items:center;justify-content:space-between;gap:8px}.filename{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.filetype{font-size:9px;color:var(--orange);border:1px solid #5a3925;padding:3px 6px;white-space:nowrap}.file-meta{font-size:10px;color:var(--muted);margin-top:6px}
 .settings{border-top:1px solid var(--line);padding-top:12px}.section-label{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}.checks{display:grid;grid-template-columns:1fr 1fr;gap:9px 8px}.check{display:flex;align-items:center;gap:7px;font-size:10px;color:#c3c3c7;cursor:pointer}.check input{accent-color:var(--orange);margin:0}.range-row{display:grid;grid-template-columns:1fr 64px;gap:9px;align-items:center;margin-top:11px}.range-row label{font-size:10px;color:var(--muted)}.range-row input{width:100%;accent-color:var(--orange)}.range-row output{font-size:10px;text-align:right;color:#ddd}
 .action{border:1px solid var(--orange);background:var(--orange);color:#17110d;padding:11px 14px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;transition:.2s}.action:hover:not(:disabled){background:var(--orange2);border-color:var(--orange2)}.action:disabled{opacity:.38;cursor:not-allowed}.action.secondary{background:transparent;color:var(--text);border-color:var(--line)}.action.secondary:hover:not(:disabled){border-color:var(--orange);color:var(--orange)}.button-row{display:flex;gap:8px}.button-row>*{flex:1}
@@ -63,6 +63,7 @@ footer{padding:10px 24px 14px;text-align:center;color:#626268;font-size:9px;lett
 <script defer src="./layer-effects.js?v=20261222b"></script>
 <script defer src="./visibility-policy.js?v=20261222b"></script>
 <script defer src="./sa-handoff.js?v=20261222b"></script>
+<script defer src="./remote-source.js?v=20261222b"></script>
 <script defer src="./app.js?v=20261222b"></script>
 </head>
 <body>
@@ -83,6 +84,15 @@ footer{padding:10px 24px 14px;text-align:center;color:#626268;font-size:9px;lett
           <span class="upload-icon">＋</span><strong>Choose PSD / PSB / PNG</strong>
           <p>Drop your artwork here or click to browse. The source file stays in this browser until you start a server-side AI task.</p>
         </label>
+        <div class="remote-source">
+          <div class="remote-label">Or load a PSD/PSB from an HTTPS link</div>
+          <div class="remote-row">
+            <input id="sourceUrl" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://files.example.com/artwork.psd" aria-label="Direct PSD or PSB file URL">
+            <button class="action secondary" id="loadUrl" type="button">Load URL</button>
+          </div>
+          <p class="remote-help">Use a direct file URL. The remote host must allow browser CORS access; share/preview pages are not file links. Credentials are never sent.</p>
+          <div class="status" id="urlStatus" aria-live="polite">HTTPS only · maximum 180 MiB · PSD/PSB signature validated</div>
+        </div>
         <div class="file-info" id="fileInfo"><div class="file-row"><span class="filename" id="fileName"></span><span class="filetype" id="fileType"></span></div><div class="file-meta" id="fileMeta"></div></div>
         <div class="settings">
           <div class="section-label">Browser parser · source-preservation rules</div>
