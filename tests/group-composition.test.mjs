@@ -8,7 +8,7 @@ test('detects actual alpha overlap but ignores transparent pixels and touching e
   const a=layer(0,0,2,1,[255,0,0,255,0,0,0,0]);
   const b=layer(1,0,2,1,[0,0,255,255,0,255,0,255]);
   assert.equal(hasOverlappingAlpha([a,b]),false);
-  const c=layer(1,0,1,1,[0,255,0,255]);
+  const c=layer(0,0,1,1,[0,255,0,255]);
   assert.equal(hasOverlappingAlpha([a,c]),true);
 });
 test('isolated group opacity is applied once after child compositing',()=>{
