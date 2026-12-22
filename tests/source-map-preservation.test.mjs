@@ -63,5 +63,13 @@ test('translucent groups are explicitly blocked until isolated group rasterizati
   assert.match(page,/\.\/group-composition\.js\?v=20261222c/);
   assert.match(app,/Mandatory PSD group-composition safety check failed to load/);
   assert.match(app,/hasNonUnitGroupOpacity\(layer\)/);
-  assert.match(app,/group opacity requires isolated compositing; export is blocked/);
+  assert.match(app,/isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing/);
+});
+
+\ntest('isolated group opacity is distributed only when visible child alpha does not overlap',()=>{
+  assert.match(app,/function canDistributeGroupOpacity\\(group,parentVisible\\)/);
+  assert.match(app,/hasOverlappingAlpha\\(rasterLayers\\)/);
+  assert.match(app,/totalPixels>25000000/);
+  assert.match(app,/rasterLayers.length>=250/);
+  assert.match(app,/catch\\(_\\)\\{return false;\\}/);
 });
