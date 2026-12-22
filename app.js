@@ -70,7 +70,7 @@
     const sig=new Uint8Array(buffer,0,Math.min(4,buffer.byteLength));
     if(sig.length!==4||String.fromCharCode(...sig)!=='8BPS')throw Error('Invalid PSD / PSB header.');
     const parser=window.agPsd||window['ag-psd'];if(!parser?.readPsd)throw Error('PSD parser failed to load.');
-    if(!window.SAGroupComposition?.hasNonUnitGroupOpacity)throw Error('Mandatory PSD group-composition safety check failed to load.');
+    if(!window.SAGroupComposition?.hasNonUnitGroupOpacity||!window.SAGroupComposition?.hasOverlappingAlpha)throw Error('Mandatory PSD group-composition safety check failed to load.');
     const visibilityPolicy=window.SASourceVisibility;
     if(!visibilityPolicy?.isLayerVisible||!visibilityPolicy?.getLayerExclusionReason||!visibilityPolicy?.shouldIncludeAttachment)
       throw Error('Mandatory PSD hidden-layer visibility policy failed to load.');
@@ -94,6 +94,40 @@
     const hasData=value=>!!value&&(Array.isArray(value)?value.length>0:typeof value==='object'?Object.keys(value).length>0:true);
     const safeId=value=>String(value||'layer').replace(/[^\w.-]/g,'_').slice(0,70)||'layer';
     function addUnsupported(name,reason){unsupported.push(name+': '+reason);}
+    // Group opacity can be distributed to independent children only when their
+    // actual non-transparent pixels never overlap. Otherwise Photoshop applies
+    // opacity to the isolated group composite, not separately to each child.
+    function canDistributeGroupOpacity(group,parentVisible){
+      const rasterLayers=[];let totalPixels=0,failed=false;
+      function collect(node,visible){
+        if(failed)return;
+        const nodeVisible=visibilityPolicy.isLayerVisible(node,visible);
+        if(!nodeVisible||/\\[ignore\\]/i.test(String(node.name||''))||
+          (ignoreBg&&((String(node.name||'').toLowerCase()==='background')||node.isBackground)))return;
+        if(Array.isArray(node.children)&&node.children.length){
+          for(const child of node.children)collect(child,nodeVisible);
+          return;
+        }
+        const canvas=canvasOf(node.imageData||node.canvas||node);
+        if(!canvas){
+          const hasSmart=hasData(node.smartObject)||hasData(node.placedLayer)||hasData(node.linkedLayer);
+          const boundsWidth=Math.max(0,Number(node.right||0)-Number(node.left||0));
+          const boundsHeight=Math.max(0,Number(node.bottom||0)-Number(node.top||0));
+          if(hasSmart||(boundsWidth>0&&boundsHeight>0))failed=true;
+          return;
+        }
+        totalPixels+=canvas.width*canvas.height;
+        if(rasterLayers.length>=250||totalPixels>25000000){failed=true;return;}
+        let data;
+        try{data=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height).data;}
+        catch(_){failed=true;return;}
+        rasterLayers.push({x:Number(node.left||0),y:Number(node.top||0),width:canvas.width,height:canvas.height,data});
+      }
+      for(const child of group.children||[])collect(child,parentVisible);
+      if(failed)return false;
+      try{return !window.SAGroupComposition.hasOverlappingAlpha(rasterLayers);}
+      catch(_){return false;}
+    }
     function inspectFeatures(layer,name){
       const reasons=[];
       const blend=String(layer.blendMode||'normal').toLowerCase();
@@ -128,8 +162,8 @@
         const effectiveOpacity=parentOpacity*ownOpacity;
         if(!Number.isFinite(effectiveOpacity)||effectiveOpacity<0||effectiveOpacity>1)addUnsupported(sourceName,'effective group/layer opacity is outside 0..1');
         const isGroup=Array.isArray(layer.children)&&layer.children.length>0;
-        if(isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer))
-          addUnsupported(sourceName,'group opacity requires isolated compositing; export is blocked until group flattening is integrated');
+        if(isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer)&&!canDistributeGroupOpacity(layer,visible))
+          addUnsupported(sourceName,'isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing');
         const left=Number(layer.left||0),top=Number(layer.top||0);
         const rawCanvas=isGroup?null:canvasOf(layer.imageData||layer.canvas||layer);
         const sourceBounds={x:left,y:top,width:rawCanvas?.width||Math.max(0,Number(layer.right||left)-left),height:rawCanvas?.height||Math.max(0,Number(layer.bottom||top)-top)};
