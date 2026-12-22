@@ -53,3 +53,18 @@ test('flags non-unit opacity on groups for fail-closed parser handling',()=>{
   assert.equal(hasNonUnitGroupOpacity({opacity:0.5}),false);
   assert.equal(hasNonUnitGroupOpacity({children:[],opacity:0.5}),false);
 });
+
+test('nested isolated groups apply each group opacity at its own boundary',()=>{
+  const red=layer(0,0,1,1,[255,0,0,255]);
+  const blue=layer(0,0,1,1,[0,0,255,255]);
+  // Inner group is composited first; the outer group then applies its opacity once.
+  const inner=compositeIsolatedGroup([red,blue],1,1,0.5);
+  const outer=compositeIsolatedGroup([{x:0,y:0,width:1,height:1,data:inner}],1,1,0.5);
+  assert.deepEqual(Array.from(outer),[0,0,255,64]);
+});
+test('PSD top-to-bottom child arrays must be reversed before source-over compositing',()=>{
+  const top=layer(0,0,1,1,[255,0,0,255]);
+  const bottom=layer(0,0,1,1,[0,0,255,255]);
+  // ag-psd exposes PSD children top-to-bottom; compositor input is back-to-front.
+  assert.deepEqual(Array.from(compositeIsolatedGroup([bottom,top],1,1,1)),[255,0,0,255]);
+});
