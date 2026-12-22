@@ -133,7 +133,7 @@
       function renderChildren(parent){
         const layers=[];
         for(const node of (parent.children||[]).slice().reverse()){
-          if(!visibilityPolicy.isLayerVisible(node,true)||/\\[ignore\\]/i.test(String(node.name||''))||
+          if(!visibilityPolicy.isLayerVisible(node,true)||/\[ignore\]/i.test(String(node.name||''))||
             (ignoreBg&&String(node.name||'').toLowerCase()==='background'))continue;
           const child=renderNode(node);
           const data=child.getContext('2d',{willReadFrequently:true}).getImageData(0,0,child.width,child.height).data;
