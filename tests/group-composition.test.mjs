@@ -94,3 +94,12 @@ test('handles the maximum supported layer count without pairwise full-canvas sca
   });
   assert.equal(hasOverlappingAlpha(layers),false);
 });
+
+
+test('bounds total scanned layer pixels even when their union canvas is small',()=>{
+  const width=3600,height=3600;
+  const data={length:width*height*4};
+  const a={x:0,y:0,width,height,data};
+  const b={x:0,y:0,width,height,data};
+  assert.throws(()=>hasOverlappingAlpha([a,b]),/25-megapixel pixel-work limit/);
+});
