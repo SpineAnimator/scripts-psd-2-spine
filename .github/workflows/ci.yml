@@ -1,0 +1,35 @@
+name: PSD to Spine CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: psd-to-spine-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install browser test runtime
+        run: |
+          npm install --no-save --package-lock=false playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check remote-source.js
+          node --check visibility-policy.js
+          node --check sa-handoff.js
+      - name: Run unit and source-contract tests
+        run: node --test tests/*.test.mjs
+      - name: Run source handoff contract smoke
+        run: node contract-smoke.mjs
+      - name: Load an actual remote PSD through the browser URL field
+        run: node tests/remote-url-browser.e2e.mjs
