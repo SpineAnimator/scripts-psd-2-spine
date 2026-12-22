@@ -46,7 +46,7 @@
     if(opacity!==1)for(let i=3;i<out.length;i+=4)out[i]=Math.round(out[i]*opacity);
     return out;
   }
-  const api={hasOverlappingAlpha,compositeIsolatedGroup};
+  function hasNonUnitGroupOpacity(layer){\n    if(!layer||!Array.isArray(layer.children)||layer.children.length===0)return false;\n    const opacity=layer.opacity===undefined?1:Number(layer.opacity);\n    return !Number.isFinite(opacity)||opacity<0||opacity>1||opacity!==1;\n  }\n  const api={hasOverlappingAlpha,compositeIsolatedGroup,hasNonUnitGroupOpacity};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.SAGroupComposition=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
