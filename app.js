@@ -337,6 +337,29 @@
     const hidden=state.layers.filter(x=>!x.visible).length;
     $('layerCount').textContent=state.layers.length+' raster · '+hidden+' hidden retained';
   }
+  async function loadRemoteSource(){
+    const input=$('sourceUrl'),button=$('loadUrl');
+    const url=input.value.trim();
+    if(!url){status('urlStatus','Paste a direct HTTPS URL to a PSD or PSB file.','error');input.focus();return;}
+    if(!window.SASourceUrl||typeof window.SASourceUrl.loadRemotePsd!=='function'){
+      status('urlStatus','Remote PSD URL loader is unavailable. Reload the page and try again.','error');return;
+    }
+    button.disabled=true;status('urlStatus','Downloading the PSD in this browser…');
+    try{
+      const file=await window.SASourceUrl.loadRemotePsd(url,{maxBytes:180*1024*1024,timeoutMs:45000});
+      selectFile(file);
+      status('urlStatus','Loaded '+file.name+' ('+bytesLabel(file.size)+'). The browser parser is preparing it now.','success');
+    }catch(error){
+      const raw=error&&error.message?error.message:String(error);
+      const message=/Failed to fetch|NetworkError|CORS/i.test(raw)
+        ? 'Browser could not read this link. Use a direct HTTPS file URL from a host that allows CORS.'
+        : raw;
+      status('urlStatus',message,'error');
+    }finally{
+      button.disabled=false;
+    }
+  }
+
   function selectFile(file){
     if(!file)return;
     const ext=file.name.split('.').pop().toLowerCase();
@@ -468,13 +491,15 @@
     if(state.timer)clearInterval(state.timer);
     $('downloadPsd').disabled=true;
     Object.assign(state,{file:null,kind:null,psd:null,layers:[],selected:new Set(),composite:null,prepared:false,busy:false,objectUrl:null});
-    $('sourceFile').value='';$('workspace').classList.remove('has-file');$('fileInfo').classList.remove('show');
+    $('sourceFile').value='';$('sourceUrl').value='';$('workspace').classList.remove('has-file');$('fileInfo').classList.remove('show');
     $('previewCanvas').hidden=true;$('previewEmpty').hidden=false;$('previewDimensions').textContent='No image';$('previewName').textContent='No source loaded';$('previewState').textContent='IDLE';
     $('layerList').innerHTML='<div class="preview-empty">Your PSD layer structure will appear here.</div>';$('layerCount').textContent='0 layers';$('layerWarning').classList.remove('show');
     $('prepare').disabled=true;$('reset').disabled=true;$('animate').disabled=true;$('downloadPsd').disabled=true;$('motion').value='';
-    status('leftStatus','Waiting for a source file.');status('agentStatus','Browser-side ag-psd parser ready. Pixel-level equivalence with external editors is not certified.');
+    status('leftStatus','Waiting for a source file.');status('agentStatus','Browser-side ag-psd parser ready. Pixel-level equivalence with external editors is not certified.');status('urlStatus','HTTPS only · maximum 180 MiB · PSD/PSB signature validated');
   }
   $('sourceFile').addEventListener('change',e=>selectFile(e.target.files?.[0]));
+  $('loadUrl').addEventListener('click',loadRemoteSource);
+  $('sourceUrl').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadRemoteSource();}});
   $('dropzone').addEventListener('dragover',e=>{e.preventDefault();$('dropzone').classList.add('drag');});
   $('dropzone').addEventListener('dragleave',()=> $('dropzone').classList.remove('drag'));
   $('dropzone').addEventListener('drop',e=>{e.preventDefault();$('dropzone').classList.remove('drag');selectFile(e.dataTransfer.files?.[0]);});
