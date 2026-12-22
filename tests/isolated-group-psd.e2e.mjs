@@ -69,10 +69,8 @@ try {
     buffer:fixtureBuffer
   });
   await page.waitForFunction(()=>{
-    const status=document.querySelector("#leftStatus")?.textContent||"";
-    return status.includes("Composite audit:")||status.includes("unsupported PSD features")||
-      status.includes("isolated group could not be composited safely")||
-      status.includes("PREPARE FAILED");
+    const state=document.querySelector("#previewState")?.textContent||"";
+    return ["BROWSER PARSED","SOURCE NEEDS REVIEW","PREPARE FAILED"].includes(state);
   },{timeout:15000});
   const appStatus=await page.locator("#leftStatus").textContent();
   const warning=await page.locator("#layerWarning").textContent();
