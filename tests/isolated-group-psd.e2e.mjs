@@ -37,7 +37,10 @@ try {
         ]
       }]
     };
-    const bytes=window.agPsd.writePsd(source);
+    const written=window.agPsd.writePsd(source);
+    // ag-psd's writer returns an ArrayBuffer; Array.from(ArrayBuffer) is empty.
+    // Normalize explicitly before crossing the Playwright page boundary.
+    const bytes=written instanceof ArrayBuffer ? new Uint8Array(written) : new Uint8Array(written.buffer||written);
     const parsed=window.agPsd.readPsd(bytes,{useImageData:true,skipThumbnail:true});
     const group=parsed.children[0];
     const top=group.children[0].imageData;
