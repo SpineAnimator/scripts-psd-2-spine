@@ -5,9 +5,11 @@ import { extname, resolve, sep } from "node:path";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const root = resolve(process.cwd());
+const liveUrl = process.env.SA_PAGES_URL;
+let server = null;
 const fixtureUrl = "https://raw.githubusercontent.com/Agamnentzar/ag-psd/b6c0a36d7792c1a87cf32573f52cabd1fa0dbf63/test/read/layers/src.psd";
 const mime = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8"};
-const server = createServer((req,res)=>{
+if(!liveUrl) server = createServer((req,res)=>{
   try{
     const pathname=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname);
     let file=resolve(root,"."+pathname);
@@ -17,13 +19,14 @@ const server = createServer((req,res)=>{
     res.end(readFileSync(file));
   }catch{res.writeHead(404).end("Not found");}
 });
-await new Promise((resolveListen,reject)=>{server.once("error",reject);server.listen(4177,"127.0.0.1",resolveListen);});
+if(server) await new Promise((resolveListen,reject)=>{server.once("error",reject);server.listen(4177,"127.0.0.1",resolveListen);});
+const baseUrl = liveUrl || "http://127.0.0.1:4177/";
 const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
 try{
   const page=await browser.newPage();
   const errors=[];
   page.on("pageerror",error=>errors.push(error.message));
-  const response=await page.goto("http://127.0.0.1:4177/",{waitUntil:"domcontentloaded",timeout:30000});
+  const response=await page.goto(baseUrl,{waitUntil:"domcontentloaded",timeout:30000});
   assert.equal(response.status(),200);
   await page.waitForFunction(()=>!!window.agPsd?.readPsd, null,{timeout:30000});
   await page.locator("#sourceUrl").fill(fixtureUrl);
@@ -42,8 +45,8 @@ try{
   assert.notEqual(dimensions,"No image","downloaded real PSD must be handed to the browser parser and rendered");
   assert.ok(!/URL import failed|Failed to fetch|CORS/i.test(status),status);
   assert.deepEqual(errors,[],"browser must not raise uncaught exceptions");
-  console.log("REMOTE_PSD_URL_BROWSER_E2E_PASS "+JSON.stringify({fixtureUrl,filename:"src.psd",dimensions,status:status.slice(0,240)}));
+  console.log("REMOTE_PSD_URL_BROWSER_E2E_PASS "+JSON.stringify({baseUrl,fixtureUrl,filename:"src.psd",dimensions,status:status.slice(0,240)}));
 }finally{
   await browser.close();
-  await new Promise(resolveClose=>server.close(resolveClose));
+  if(server) await new Promise(resolveClose=>server.close(resolveClose));
 }
