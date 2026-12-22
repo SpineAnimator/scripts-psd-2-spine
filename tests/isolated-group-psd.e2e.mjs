@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync, statSync } from "node:fs";
+import { extname, resolve, sep } from "node:path";
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+const root = resolve(process.cwd());
+let server;
+const mime = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8" };
+server = createServer((req,res)=>{
+  try {
+    const pathname=decodeURIComponent(new URL(req.url,"http://127.0.0.1").pathname);
+    let file=resolve(root,"."+pathname);
+    if(file!==root&&!file.startsWith(root+sep)){res.writeHead(403).end();return;}
+    if(statSync(file).isDirectory())file=resolve(file,"index.html");
+    res.writeHead(200,{"content-type":mime[extname(file)]||"application/octet-stream","cache-control":"no-store"});
+    res.end(readFileSync(file));
+  } catch { res.writeHead(404).end("Not found"); }
+});
+await new Promise((resolveListen,reject)=>{server.once("error",reject);server.listen(4178,"127.0.0.1",resolveListen);});
+const browser=await chromium.launch({headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
+try {
+  const page=await browser.newPage();
+  const errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  const response=await page.goto("http://127.0.0.1:4178/",{waitUntil:"domcontentloaded"});
+  assert.equal(response.status(),200);
+  await page.waitForFunction(()=>!!window.agPsd?.writePsd&&!!window.agPsd?.readPsd&&!!window.SAGroupComposition);
+  const result=await page.evaluate(()=>{
+    const px=(rgba)=>({width:1,height:1,data:Uint8Array.from(rgba)});
+    const source={
+      width:1,height:1,
+      children:[{
+        name:"isolated half-opacity group",opacity:0.5,blendMode:"normal",children:[
+          {name:"top red",left:0,top:0,right:1,bottom:1,imageData:px([255,0,0,255])},
+          {name:"bottom blue",left:0,top:0,right:1,bottom:1,imageData:px([0,0,255,255])}
+        ]
+      }]
+    };
+    const bytes=window.agPsd.writePsd(source);
+    const parsed=window.agPsd.readPsd(bytes,{useImageData:true,skipThumbnail:true});
+    const group=parsed.children[0];
+    const top=group.children[0].imageData;
+    const bottom=group.children[1].imageData;
+    const layers=[
+      {x:0,y:0,width:1,height:1,data:bottom.data},
+      {x:0,y:0,width:1,height:1,data:top.data}
+    ];
+    const overlap=window.SAGroupComposition.hasOverlappingAlpha(layers);
+    const composite=window.SAGroupComposition.compositeIsolatedGroup(layers,1,1,group.opacity);
+    return {
+      groupOpacity:group.opacity,
+      childCount:group.children.length,
+      overlap,
+      composite:Array.from(composite),
+      parsedChildAlpha:[top.data[3],bottom.data[3]]
+    };
+  });
+  assert.equal(result.groupOpacity,0.5);
+  assert.equal(result.childCount,2);
+  assert.equal(result.overlap,true,"fixture must contain genuinely overlapping opaque children");
+  assert.deepEqual(result.parsedChildAlpha,[255,255]);
+  assert.deepEqual(result.composite,[255,0,0,128],"opacity must be applied once after the isolated group is composited");
+  assert.deepEqual(errors,[]);
+  console.log("ISOLATED_GROUP_PSD_E2E_PASS "+JSON.stringify(result));
+} finally {
+  await browser.close();
+  await new Promise(resolveClose=>server.close(resolveClose));
+}
