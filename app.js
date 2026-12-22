@@ -70,6 +70,7 @@
     const sig=new Uint8Array(buffer,0,Math.min(4,buffer.byteLength));
     if(sig.length!==4||String.fromCharCode(...sig)!=='8BPS')throw Error('Invalid PSD / PSB header.');
     const parser=window.agPsd||window['ag-psd'];if(!parser?.readPsd)throw Error('PSD parser failed to load.');
+    if(!window.SAGroupComposition?.hasNonUnitGroupOpacity)throw Error('Mandatory PSD group-composition safety check failed to load.');
     const visibilityPolicy=window.SASourceVisibility;
     if(!visibilityPolicy?.isLayerVisible||!visibilityPolicy?.getLayerExclusionReason||!visibilityPolicy?.shouldIncludeAttachment)
       throw Error('Mandatory PSD hidden-layer visibility policy failed to load.');
@@ -127,6 +128,8 @@
         const effectiveOpacity=parentOpacity*ownOpacity;
         if(!Number.isFinite(effectiveOpacity)||effectiveOpacity<0||effectiveOpacity>1)addUnsupported(sourceName,'effective group/layer opacity is outside 0..1');
         const isGroup=Array.isArray(layer.children)&&layer.children.length>0;
+        if(isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer))
+          addUnsupported(sourceName,'group opacity requires isolated compositing; export is blocked until group flattening is integrated');
         const left=Number(layer.left||0),top=Number(layer.top||0);
         const rawCanvas=isGroup?null:canvasOf(layer.imageData||layer.canvas||layer);
         const sourceBounds={x:left,y:top,width:rawCanvas?.width||Math.max(0,Number(layer.right||left)-left),height:rawCanvas?.height||Math.max(0,Number(layer.bottom||top)-top)};
