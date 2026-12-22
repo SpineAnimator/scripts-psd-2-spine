@@ -97,6 +97,64 @@
     // Group opacity can be distributed to independent children only when their
     // actual non-transparent pixels never overlap. Otherwise Photoshop applies
     // opacity to the isolated group composite, not separately to each child.
+    function renderIsolatedGroup(group){
+      const groupBlend=String(group.blendMode||'normal').toLowerCase();
+      if(groupBlend!=='normal')throw Error('Isolated group '+String(group.name||'')+' uses unsupported blend mode '+groupBlend+'.');
+      function renderNode(node){
+        if(!Array.isArray(node.children)||node.children.length===0){
+          const source=canvasOf(node.imageData||node.canvas||node);
+          if(!source)throw Error('Isolated group contains a non-raster child: '+String(node.name||'unnamed layer')+'.');
+          const blend=String(node.blendMode||'normal').toLowerCase();
+          if(blend!=='normal')throw Error('Isolated group child '+String(node.name||'')+' uses unsupported blend mode '+blend+'.');
+          if(node.adjustment||hasData(node.mask)||hasData(node.userMask)||hasData(node.realMask)||hasData(node.layerMask)||
+            hasData(node.vectorMask)||hasData(node.vectorFill)||hasData(node.shape)||node.clipping||
+            hasData(node.layerEffects)||hasData(node.filterMask)||hasData(node.text)||hasData(node.textData)||hasData(node.typeTool)||
+            hasData(node.smartObject)||hasData(node.placedLayer)||hasData(node.linkedLayer)||node.knockout||
+            (node.fillOpacity!==undefined&&Number(node.fillOpacity)!==255)||hasData(node.effects))
+            throw Error('Isolated group child '+String(node.name||'')+' contains unsupported masks, effects, text, clipping, adjustment or non-raster features.');
+          const raw=node.opacity===undefined?1:Number(node.opacity);
+          const opacity=raw<=1?raw:raw/255;
+          if(!Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid child opacity in isolated group.');
+          return applyOpacity(source,opacity);
+        }
+        const blend=String(node.blendMode||'normal').toLowerCase();
+        if(blend!=='normal')throw Error('Nested isolated group uses unsupported blend mode '+blend+'.');
+        const nested=renderChildren(node);
+        const raw=node.opacity===undefined?1:Number(node.opacity);
+        const opacity=raw<=1?raw:raw/255;
+        if(!Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid nested group opacity.');
+        const data=nested.getContext('2d',{willReadFrequently:true}).getImageData(0,0,nested.width,nested.height).data;
+        const output=window.SAGroupComposition.compositeIsolatedGroup(
+          [{x:0,y:0,width:nested.width,height:nested.height,data}],nested.width,nested.height,opacity);
+        const result=document.createElement('canvas');result.width=nested.width;result.height=nested.height;
+        result.getContext('2d').putImageData(new ImageData(output,nested.width,nested.height),0,0);
+        return result;
+      }
+      function renderChildren(parent){
+        const layers=[];
+        for(const node of (parent.children||[]).slice().reverse()){
+          if(!visibilityPolicy.isLayerVisible(node,true)||/\\[ignore\\]/i.test(String(node.name||''))||
+            (ignoreBg&&String(node.name||'').toLowerCase()==='background'))continue;
+          const child=renderNode(node);
+          const data=child.getContext('2d',{willReadFrequently:true}).getImageData(0,0,child.width,child.height).data;
+          layers.push({x:Number(node.left||0),y:Number(node.top||0),width:child.width,height:child.height,data});
+        }
+        const pixels=window.SAGroupComposition.compositeIsolatedGroup(layers,psd.width,psd.height,1);
+        const canvas=document.createElement('canvas');canvas.width=psd.width;canvas.height=psd.height;
+        canvas.getContext('2d').putImageData(new ImageData(pixels,psd.width,psd.height),0,0);
+        return canvas;
+      }
+      const inner=renderChildren(group);
+      const raw=group.opacity===undefined?1:Number(group.opacity);
+      const opacity=raw<=1?raw:raw/255;
+      if(!Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid isolated group opacity.');
+      const data=inner.getContext('2d',{willReadFrequently:true}).getImageData(0,0,inner.width,inner.height).data;
+      const pixels=window.SAGroupComposition.compositeIsolatedGroup(
+        [{x:0,y:0,width:inner.width,height:inner.height,data}],inner.width,inner.height,opacity);
+      const canvas=document.createElement('canvas');canvas.width=psd.width;canvas.height=psd.height;
+      canvas.getContext('2d').putImageData(new ImageData(pixels,psd.width,psd.height),0,0);
+      return canvas;
+    }
     function canDistributeGroupOpacity(group,parentVisible){
       if(String(group.blendMode||'normal').toLowerCase()==='pass through'||String(group.blendMode||'').toLowerCase()==='passthrough')return false;
       const rasterLayers=[];let totalPixels=0,failed=false;
@@ -146,7 +204,7 @@
       if(layer.knockout)addUnsupported(name,'knockout compositing is not supported');
       return reasons;
     }
-    function walk(group,depth=0,parentVisible=true,groupPath=[],inheritedExcludedReason=null,parentOpacity=1){
+    function walk(group,depth=0,parentVisible=true,groupPath=[],inheritedExcludedReason=null,parentOpacity=1,suppressAttachments=false){
       const children=group.children||[];
       for(const layer of children){
         const index=sourceIndex++;
@@ -163,8 +221,8 @@
         const effectiveOpacity=parentOpacity*ownOpacity;
         if(!Number.isFinite(effectiveOpacity)||effectiveOpacity<0||effectiveOpacity>1)addUnsupported(sourceName,'effective group/layer opacity is outside 0..1');
         const isGroup=Array.isArray(layer.children)&&layer.children.length>0;
-        if(isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer)&&!canDistributeGroupOpacity(layer,visible))
-          addUnsupported(sourceName,'isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing');
+        const needsIsolatedComposite=isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer)&&!canDistributeGroupOpacity(layer,visible);
+        if(needsIsolatedComposite&&suppressAttachments)addUnsupported(sourceName,'nested isolated group compositing is handled by its parent attachment');
         const left=Number(layer.left||0),top=Number(layer.top||0);
         const rawCanvas=isGroup?null:canvasOf(layer.imageData||layer.canvas||layer);
         const sourceBounds={x:left,y:top,width:rawCanvas?.width||Math.max(0,Number(layer.right||left)-left),height:rawCanvas?.height||Math.max(0,Number(layer.bottom||top)-top)};
@@ -176,19 +234,19 @@
           record.excludedReason=exclusionReason;sourceLayers.push(record);
           if(isGroup){
             if(exclusionReason==='hidden-layer')rows.push({type:'group',name:sourceName,depth,visible,sourceIndex:index});
-            walk(layer,depth+1,visible,[...groupPath,sourceName],exclusionReason,effectiveOpacity);
+            walk(layer,depth+1,visible,[...groupPath,sourceName],exclusionReason,effectiveOpacity,suppressAttachments);
           }
           continue;
         }
         if(/\[ignore\]/i.test(sourceName)){
           record.kind='ignored';record.excludedReason='ignore-tag';sourceLayers.push(record);
-          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'ignore-tag',effectiveOpacity);
+          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'ignore-tag',effectiveOpacity,suppressAttachments);
           continue;
         }
         sourceLayers.push(record);
         if(ignoreBg&&((sourceName||'').toLowerCase()==='background'||layer.isBackground)){
           record.excludedReason='background-layer';
-          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'background-layer',effectiveOpacity);
+          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'background-layer',effectiveOpacity,suppressAttachments);
           continue;
         }
         const tagMatch=sourceName.match(/\[(bone|slot|skin|mesh|linkedmesh|clip|overlay|merge|draworder|event)\]/i);
@@ -197,8 +255,22 @@
         if(isGroup){
           if(hasData(layer.effects))addUnsupported(sourceName,'group layer effects are not supported by the raster attachment renderer');
           rows.push({type:'group',name:sourceName,depth,visible,sourceIndex:index});
-          walk(layer,depth+1,visible,[...groupPath,sourceName],null,effectiveOpacity);continue;
+          if(needsIsolatedComposite&&!suppressAttachments){
+            try{
+              const groupCanvas=renderIsolatedGroup(layer);
+              const attachment=makeAttachment(groupCanvas,scale,padding,trim);
+              const item={...record,kind:'raster',canvas:attachment.canvas,selected:visible,sourceBounds,
+                bounds:{x:attachment.offset.x*scale-padding*scale,y:attachment.offset.y*scale-padding*scale,
+                  width:attachment.bounds.width,height:attachment.bounds.height},isIsolatedGroupComposite:true};
+              record.selected=visible;record.exportId=id;record.kind='group-composite';
+              flat.push(item);rows.push({type:'layer',item,depth:depth+1});
+              walk(layer,depth+1,visible,[...groupPath,sourceName],null,1,true);
+            }catch(error){addUnsupported(sourceName,'isolated group could not be composited safely: '+(error.message||String(error)));}
+            continue;
+          }
+          walk(layer,depth+1,visible,[...groupPath,sourceName],null,effectiveOpacity,suppressAttachments);continue;
         }
+        if(suppressAttachments)continue;
         if(!rawCanvas){
           if(hasSmartSource)addUnsupported(sourceName,'Smart Object does not expose rasterized pixel content');
           if(layer.adjustment||hasData(layer.text)||hasSmartSource||hasData(layer.vectorMask))record.kind='unsupported';
