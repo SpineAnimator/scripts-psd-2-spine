@@ -40,7 +40,7 @@ try {
     const written=window.agPsd.writePsd(source);
     // ag-psd's writer returns an ArrayBuffer; Array.from(ArrayBuffer) is empty.
     // Normalize explicitly before crossing the Playwright page boundary.
-    const bytes=written instanceof ArrayBuffer ? new Uint8Array(written) : new Uint8Array(written.buffer||written);
+    const bytes=written instanceof ArrayBuffer ? new Uint8Array(written) : ArrayBuffer.isView(written) ? new Uint8Array(written.buffer,written.byteOffset,written.byteLength) : new Uint8Array(written);
     const parsed=window.agPsd.readPsd(bytes,{useImageData:true,skipThumbnail:true});
     const group=parsed.children[0];
     const top=group.children[0].imageData;
