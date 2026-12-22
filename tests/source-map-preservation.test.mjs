@@ -66,7 +66,6 @@ test('translucent groups are allowed only when child alpha is disjoint',()=>{
   assert.match(app,/isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing/);
 });
 
-;
 
 test('isolated group opacity is distributed only when visible child alpha does not overlap',()=>{
   assert.match(app,/function canDistributeGroupOpacity\(group,parentVisible\)/);
