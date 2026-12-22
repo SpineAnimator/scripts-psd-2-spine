@@ -12,7 +12,7 @@ test('hidden layers and hidden folders are excluded as a mandatory import invari
   assert.match(app, /shouldIncludeAttachment\(x,selectionOnly\)/);
   assert.match(page, /id="ignoreHidden" type="checkbox" checked disabled/);
   assert.match(page, /Always exclude hidden layers and folders from Spine import/);
-  assert.match(page, /\.\/visibility-policy\.js\?v=20261222a/);
+  assert.match(page, /\.\/visibility-policy\.js\?v=20261222b/);
 });
 
 
@@ -33,7 +33,7 @@ test('ignored and Background groups preserve descendants without animating them'
 
 
 test('priority browser PSD parser rasterizes supported layer effects and preserves expanded offsets',()=>{
-  assert.match(page, /..\/layer-effects\.js/);
+  assert.match(page, /\.\/layer-effects\.js/);
   assert.match(app, /window\.SpineLayerEffects/);
   assert.match(app, /rasterizeLayerEffects\(/);
   assert.match(app, /function applyOpacity\(source,opacity\)/);
