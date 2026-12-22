@@ -58,3 +58,10 @@ test('priority ag-psd parser keeps decoded pixel buffers as ImageData to avoid c
   assert.match(app,/image\.data&&Number\.isFinite\(image\.width\)&&Number\.isFinite\(image\.height\)/);
   assert.match(app,/new ImageData\(new Uint8ClampedArray\(image\.data\),image\.width,image\.height\)/);
 });
+
+test('translucent groups are explicitly blocked until isolated group rasterization is integrated',()=>{
+  assert.match(page,/\.\/group-composition\.js\?v=20261222c/);
+  assert.match(app,/Mandatory PSD group-composition safety check failed to load/);
+  assert.match(app,/hasNonUnitGroupOpacity\(layer\)/);
+  assert.match(app,/group opacity requires isolated compositing; export is blocked/);
+});
