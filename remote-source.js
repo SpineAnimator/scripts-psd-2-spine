@@ -54,7 +54,7 @@
     if(!bytes || bytes.byteLength < 6 ||
        bytes[0] !== 0x38 || bytes[1] !== 0x42 || bytes[2] !== 0x50 || bytes[3] !== 0x53 ||
        bytes[4] !== 0 || ![1,2].includes(bytes[5])){
-      fail('the response is not a valid PSD or PSB file');
+      fail('the response does not contain a valid PSD or PSB signature');
     }
     return bytes[5];
   }
