@@ -80,6 +80,7 @@ try {
   const warning=await page.locator("#layerWarning").textContent();
   const layerCount=await page.locator("#layerCount").textContent();
   const diagnostics=await page.evaluate(()=>({audit:window.__saPsdAudit,unsupported:window.__saPsdUnsupported}));
+  console.log("ISOLATED_GROUP_DIAGNOSTICS "+JSON.stringify({appStatus,warning,layerCount,diagnostics}));
   assert.match(appStatus,/reconstructed 1 visible raster layers/,`overlapping isolated group must become one Spine attachment; warning=${warning}; diagnostics=${JSON.stringify(diagnostics)}`);
   assert.match(appStatus,/Composite audit: exact/,"single group attachment must reproduce the PSD merged composite exactly");
   assert.equal(warning,"");
