@@ -3,6 +3,7 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -27,9 +28,12 @@ jobs:
           node --check remote-source.js
           node --check visibility-policy.js
           node --check sa-handoff.js
+          node --check tests/isolated-group-psd.e2e.mjs
       - name: Run unit and source-contract tests
         run: node --test tests/*.test.mjs
       - name: Run source handoff contract smoke
         run: node contract-smoke.mjs
+      - name: Verify isolated group opacity in a generated PSD
+        run: node tests/isolated-group-psd.e2e.mjs
       - name: Load an actual remote PSD through the browser URL field
         run: node tests/remote-url-browser.e2e.mjs

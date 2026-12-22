@@ -70,6 +70,7 @@
     const sig=new Uint8Array(buffer,0,Math.min(4,buffer.byteLength));
     if(sig.length!==4||String.fromCharCode(...sig)!=='8BPS')throw Error('Invalid PSD / PSB header.');
     const parser=window.agPsd||window['ag-psd'];if(!parser?.readPsd)throw Error('PSD parser failed to load.');
+    if(!window.SAGroupComposition?.hasNonUnitGroupOpacity||!window.SAGroupComposition?.hasOverlappingAlpha)throw Error('Mandatory PSD group-composition safety check failed to load.');
     const visibilityPolicy=window.SASourceVisibility;
     if(!visibilityPolicy?.isLayerVisible||!visibilityPolicy?.getLayerExclusionReason||!visibilityPolicy?.shouldIncludeAttachment)
       throw Error('Mandatory PSD hidden-layer visibility policy failed to load.');
@@ -93,13 +94,144 @@
     const hasData=value=>!!value&&(Array.isArray(value)?value.length>0:typeof value==='object'?Object.keys(value).length>0:true);
     const safeId=value=>String(value||'layer').replace(/[^\w.-]/g,'_').slice(0,70)||'layer';
     function addUnsupported(name,reason){unsupported.push(name+': '+reason);}
-    function inspectFeatures(layer,name){
+    // Group opacity can be distributed to independent children only when their
+    // actual non-transparent pixels never overlap. Otherwise Photoshop applies
+    // opacity to the isolated group composite, not separately to each child.
+    function renderIsolatedGroup(group){
+      const groupBlend=String(group.blendMode||'normal').toLowerCase();
+      if(groupBlend!=='normal')throw Error('Isolated group '+String(group.name||'')+' uses unsupported blend mode '+groupBlend+'.');
+      function renderNode(node){
+        if(!Array.isArray(node.children)||node.children.length===0){
+          const source=canvasOf(node.imageData||node.canvas||node);
+          if(!source)throw Error('Isolated group contains a non-raster child: '+String(node.name||'unnamed layer')+'.');
+          const blend=String(node.blendMode||'normal').toLowerCase();
+          if(blend!=='normal')throw Error('Isolated group child '+String(node.name||'')+' uses unsupported blend mode '+blend+'.');
+          if(node.adjustment||hasData(node.mask)||hasData(node.userMask)||hasData(node.realMask)||hasData(node.layerMask)||
+            hasData(node.vectorMask)||hasData(node.vectorFill)||hasData(node.shape)||node.clipping||
+            hasData(node.layerEffects)||hasData(node.filterMask)||hasData(node.text)||hasData(node.textData)||hasData(node.typeTool)||
+            hasData(node.smartObject)||hasData(node.placedLayer)||hasData(node.linkedLayer)||node.knockout||
+            (node.fillOpacity!==undefined&&Number(node.fillOpacity)!==255)||hasData(node.effects))
+            throw Error('Isolated group child '+String(node.name||'')+' contains unsupported masks, effects, text, clipping, adjustment or non-raster features.');
+          const raw=node.opacity===undefined?1:Number(node.opacity);
+          const opacity=raw<=1?raw:raw/255;
+          if(!Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid child opacity in isolated group.');
+          return applyOpacity(source,opacity);
+        }
+        const blend=String(node.blendMode||'normal').toLowerCase();
+        if(blend!=='normal')throw Error('Nested isolated group uses unsupported blend mode '+blend+'.');
+        const nested=renderChildren(node);
+        const raw=node.opacity===undefined?1:Number(node.opacity);
+        const opacity=raw<=1?raw:raw/255;
+        if(!Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid nested group opacity.');
+        const data=nested.getContext('2d',{willReadFrequently:true}).getImageData(0,0,nested.width,nested.height).data;
+        const output=window.SAGroupComposition.compositeIsolatedGroup(
+          [{x:0,y:0,width:nested.width,height:nested.height,data}],nested.width,nested.height,opacity);
+        const result=document.createElement('canvas');result.width=nested.width;result.height=nested.height;
+        result.getContext('2d').putImageData(new ImageData(output,nested.width,nested.height),0,0);
+        return result;
+      }
+      function renderChildren(parent){
+        const layers=[];
+        for(const node of (parent.children||[]).slice().reverse()){
+          if(!visibilityPolicy.isLayerVisible(node,true)||/\[ignore\]/i.test(String(node.name||''))||
+            (ignoreBg&&String(node.name||'').toLowerCase()==='background'))continue;
+          const child=renderNode(node);
+          const data=child.getContext('2d',{willReadFrequently:true}).getImageData(0,0,child.width,child.height).data;
+          // Nested groups are already rendered on the full PSD canvas; applying their
+          // group bounds again would shift their pixels twice in the parent composite.
+          const isNestedGroup=Array.isArray(node.children)&&node.children.length>0;
+          layers.push({x:isNestedGroup?0:Number(node.left||0),y:isNestedGroup?0:Number(node.top||0),width:child.width,height:child.height,data});
+        }
+        const pixels=window.SAGroupComposition.compositeIsolatedGroup(layers,psd.width,psd.height,1);
+        const canvas=document.createElement('canvas');canvas.width=psd.width;canvas.height=psd.height;
+        canvas.getContext('2d').putImageData(new ImageData(pixels,psd.width,psd.height),0,0);
+        return canvas;
+      }
+      const inner=renderChildren(group);
+      const raw=group.opacity===undefined?1:Number(group.opacity);
+      const opacity=raw<=1?raw:raw/255;
+      if(!Number.isFinite(opacity)||opacity<0||opacity>1)throw Error('Invalid isolated group opacity.');
+      const data=inner.getContext('2d',{willReadFrequently:true}).getImageData(0,0,inner.width,inner.height).data;
+      const pixels=window.SAGroupComposition.compositeIsolatedGroup(
+        [{x:0,y:0,width:inner.width,height:inner.height,data}],inner.width,inner.height,opacity);
+      const canvas=document.createElement('canvas');canvas.width=psd.width;canvas.height=psd.height;
+      canvas.getContext('2d').putImageData(new ImageData(pixels,psd.width,psd.height),0,0);
+      return canvas;
+    }
+    function canDistributeGroupOpacity(group,parentVisible){
+      if(String(group.blendMode||'normal').toLowerCase()==='pass through'||String(group.blendMode||'').toLowerCase()==='passthrough')return false;
+      const rasterLayers=[];let totalPixels=0,failed=false;
+      function collect(node,visible){
+        if(failed)return;
+        const nodeVisible=visibilityPolicy.isLayerVisible(node,visible);
+        if(!nodeVisible||/\[ignore\]/i.test(String(node.name||''))||
+          (ignoreBg&&((String(node.name||'').toLowerCase()==='background')||node.isBackground)))return;
+        if(Array.isArray(node.children)&&node.children.length){
+          for(const child of node.children)collect(child,nodeVisible);
+          return;
+        }
+        const canvas=canvasOf(node.imageData||node.canvas||node);
+        if(!canvas){
+          const hasSmart=hasData(node.smartObject)||hasData(node.placedLayer)||hasData(node.linkedLayer);
+          const boundsWidth=Math.max(0,Number(node.right||0)-Number(node.left||0));
+          const boundsHeight=Math.max(0,Number(node.bottom||0)-Number(node.top||0));
+          if(hasSmart||(boundsWidth>0&&boundsHeight>0))failed=true;
+          return;
+        }
+        totalPixels+=canvas.width*canvas.height;
+        if(rasterLayers.length>=250||totalPixels>25000000){failed=true;return;}
+        let data;
+        try{data=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,canvas.width,canvas.height).data;}
+        catch(_){failed=true;return;}
+        rasterLayers.push({x:Number(node.left||0),y:Number(node.top||0),width:canvas.width,height:canvas.height,data});
+      }
+      for(const child of group.children||[])collect(child,parentVisible);
+      if(failed)return false;
+      try{return !window.SAGroupComposition.hasOverlappingAlpha(rasterLayers);}
+      catch(_){return false;}
+    }
+    function vectorMaskIsBakedIntoPixels(layer,source){
+      const mask=layer.vectorMask;
+      if(!hasData(mask)||mask.disable===true)return false;
+      try{
+      if(!source||mask.invert===true||mask.fillStartsWithAllPixels===true||
+         !Array.isArray(mask.paths)||mask.paths.length!==1)return false;
+      const definition=mask.paths[0],knots=definition?.knots||[];
+      if(definition.open===true||!['combine','union',undefined].includes(definition.operation)||knots.length<2)return false;
+      const left=Number(layer.left||0),top=Number(layer.top||0);
+      if(!Number.isFinite(left)||!Number.isFinite(top))return false;
+      const path=new Path2D();
+      const first=knots[0].points;
+      if(!Array.isArray(first)||first.length!==6||!first.every(Number.isFinite))return false;
+      path.moveTo(first[2]-left,first[3]-top);
+      for(let i=1;i<knots.length;i++){
+        const previous=knots[i-1].points,current=knots[i].points;
+        if(!Array.isArray(previous)||previous.length!==6||!previous.every(Number.isFinite)||
+           !Array.isArray(current)||current.length!==6||!current.every(Number.isFinite))return false;
+        path.bezierCurveTo(previous[4]-left,previous[5]-top,current[0]-left,current[1]-top,current[2]-left,current[3]-top);
+      }
+      const last=knots[knots.length-1].points;
+      if(!Array.isArray(last)||last.length!==6||!last.every(Number.isFinite))return false;
+      path.bezierCurveTo(last[4]-left,last[5]-top,first[0]-left,first[1]-top,first[2]-left,first[3]-top);
+      path.closePath();
+      const maskCanvas=document.createElement('canvas');maskCanvas.width=source.width;maskCanvas.height=source.height;
+      const context=maskCanvas.getContext('2d',{willReadFrequently:true});
+      context.fill(path,definition.fillRule==='even-odd'?'evenodd':'nonzero');
+      const sourcePixels=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height).data;
+      const maskPixels=context.getImageData(0,0,source.width,source.height).data;
+      return !!window.SAVectorMask?.maskContainsAlpha(sourcePixels,maskPixels,source.width,source.height);
+      }catch(_){return false;}
+    }
+    function inspectFeatures(layer,name,source){
       const reasons=[];
       const blend=String(layer.blendMode||'normal').toLowerCase();
       if(layer.adjustment)addUnsupported(name,'adjustment layers are not supported');
       if(hasData(layer.text)||hasData(layer.textData)||hasData(layer.typeTool))addUnsupported(name,'text layers are not supported');
       if(hasData(layer.mask)||hasData(layer.userMask)||hasData(layer.realMask)||hasData(layer.layerMask))addUnsupported(name,'layer masks are not supported');
-      if(hasData(layer.vectorMask)||hasData(layer.vectorFill)||hasData(layer.shape))addUnsupported(name,'vector layers or vector masks are not supported');
+      const hasVectorMask=hasData(layer.vectorMask),activeVectorMask=hasVectorMask&&layer.vectorMask.disable!==true;
+      const bakedVectorMask=activeVectorMask&&vectorMaskIsBakedIntoPixels(layer,source);
+      if(activeVectorMask&&!bakedVectorMask)addUnsupported(name,'vector mask is not already baked into source alpha');
+      if((hasData(layer.vectorFill)||hasData(layer.shape))&&!bakedVectorMask)addUnsupported(name,'vector fill or shape pixels are not proven rasterized');
       if(hasData(layer.layerEffects)||hasData(layer.filterMask))addUnsupported(name,'legacy layer effects and filter masks are not supported');
       if(layer.clipping)addUnsupported(name,'clipping masks are not supported');
       if(blend&&!['normal','pass through','passthrough'].includes(blend))addUnsupported(name,'blend mode '+blend+' is not supported');
@@ -110,7 +242,7 @@
       if(layer.knockout)addUnsupported(name,'knockout compositing is not supported');
       return reasons;
     }
-    function walk(group,depth=0,parentVisible=true,groupPath=[],inheritedExcludedReason=null,parentOpacity=1){
+    function walk(group,depth=0,parentVisible=true,groupPath=[],inheritedExcludedReason=null,parentOpacity=1,suppressAttachments=false){
       const children=group.children||[];
       for(const layer of children){
         const index=sourceIndex++;
@@ -127,6 +259,7 @@
         const effectiveOpacity=parentOpacity*ownOpacity;
         if(!Number.isFinite(effectiveOpacity)||effectiveOpacity<0||effectiveOpacity>1)addUnsupported(sourceName,'effective group/layer opacity is outside 0..1');
         const isGroup=Array.isArray(layer.children)&&layer.children.length>0;
+        const needsIsolatedComposite=isGroup&&window.SAGroupComposition.hasNonUnitGroupOpacity(layer)&&!canDistributeGroupOpacity(layer,visible);
         const left=Number(layer.left||0),top=Number(layer.top||0);
         const rawCanvas=isGroup?null:canvasOf(layer.imageData||layer.canvas||layer);
         const sourceBounds={x:left,y:top,width:rawCanvas?.width||Math.max(0,Number(layer.right||left)-left),height:rawCanvas?.height||Math.max(0,Number(layer.bottom||top)-top)};
@@ -138,29 +271,43 @@
           record.excludedReason=exclusionReason;sourceLayers.push(record);
           if(isGroup){
             if(exclusionReason==='hidden-layer')rows.push({type:'group',name:sourceName,depth,visible,sourceIndex:index});
-            walk(layer,depth+1,visible,[...groupPath,sourceName],exclusionReason,effectiveOpacity);
+            walk(layer,depth+1,visible,[...groupPath,sourceName],exclusionReason,effectiveOpacity,suppressAttachments);
           }
           continue;
         }
         if(/\[ignore\]/i.test(sourceName)){
           record.kind='ignored';record.excludedReason='ignore-tag';sourceLayers.push(record);
-          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'ignore-tag',effectiveOpacity);
+          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'ignore-tag',effectiveOpacity,suppressAttachments);
           continue;
         }
         sourceLayers.push(record);
         if(ignoreBg&&((sourceName||'').toLowerCase()==='background'||layer.isBackground)){
           record.excludedReason='background-layer';
-          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'background-layer',effectiveOpacity);
+          if(isGroup)walk(layer,depth+1,visible,[...groupPath,sourceName],'background-layer',effectiveOpacity,suppressAttachments);
           continue;
         }
         const tagMatch=sourceName.match(/\[(bone|slot|skin|mesh|linkedmesh|clip|overlay|merge|draworder|event)\]/i);
         if(tagMatch)addUnsupported(sourceName,'Legacy layer-export tag ['+tagMatch[1]+'] is not mapped by the browser exporter');
-        inspectFeatures(layer,sourceName);
+        inspectFeatures(layer,sourceName,rawCanvas);
         if(isGroup){
           if(hasData(layer.effects))addUnsupported(sourceName,'group layer effects are not supported by the raster attachment renderer');
           rows.push({type:'group',name:sourceName,depth,visible,sourceIndex:index});
-          walk(layer,depth+1,visible,[...groupPath,sourceName],null,effectiveOpacity);continue;
+          if(needsIsolatedComposite&&!suppressAttachments){
+            try{
+              const groupCanvas=renderIsolatedGroup(layer);
+              const attachment=makeAttachment(groupCanvas,scale,padding,trim);
+              const item={...record,kind:'raster',canvas:attachment.canvas,selected:visible,sourceBounds,
+                bounds:{x:attachment.offset.x*scale-padding*scale,y:attachment.offset.y*scale-padding*scale,
+                  width:attachment.bounds.width,height:attachment.bounds.height},isIsolatedGroupComposite:true};
+              record.selected=visible;record.exportId=id;record.kind='group-composite';
+              flat.push(item);rows.push({type:'layer',item,depth:depth+1});
+              walk(layer,depth+1,visible,[...groupPath,sourceName],null,1,true);
+            }catch(error){addUnsupported(sourceName,'isolated group could not be composited safely: '+(error.message||String(error)));}
+            continue;
+          }
+          walk(layer,depth+1,visible,[...groupPath,sourceName],null,effectiveOpacity,suppressAttachments);continue;
         }
+        if(suppressAttachments)continue;
         if(!rawCanvas){
           if(hasSmartSource)addUnsupported(sourceName,'Smart Object does not expose rasterized pixel content');
           if(layer.adjustment||hasData(layer.text)||hasSmartSource||hasData(layer.vectorMask))record.kind='unsupported';

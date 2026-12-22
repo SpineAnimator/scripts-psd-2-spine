@@ -252,3 +252,58 @@ test('unknown active effects remain fail-closed',()=>{
  const result=rasterizeLayerEffects({width:1,height:1,data:shadowFixture(1,1,[]),effects:{patternOverlay:{enabled:true}}});
  assert.deepEqual(result.unsupported,['patternOverlay']);
 });
+
+
+test('inner shadow is rasterized inside source alpha and preserves the transparent bounds',()=>{
+ const data=shadowFixture(7,7,Array.from({length:25},(_,i)=>[i%5+1,Math.floor(i/5)+1,[255,255,255,255]]));
+ const result=rasterizeLayerEffects({width:7,height:7,data,effects:{innerShadow:[{
+  enabled:true,blendMode:'normal',color:{r:0,g:0,b:0},opacity:1,
+  angle:90,distance:{value:0,units:'Pixels'},choke:{value:100,units:'Pixels'},size:{value:1,units:'Pixels'},
+  contour:{name:'Linear',curve:[{x:0,y:0},{x:255,y:255}]},noise:0
+ }]}});
+ assert.deepEqual(result.unsupported,[]);
+ assert.deepEqual(result.applied,['innerShadow']);
+ assert.equal(result.width,7);assert.equal(result.height,7);
+ const pixel=(x,y)=>Array.from(result.data.slice((y*7+x)*4,(y*7+x)*4+4));
+ assert.deepEqual(pixel(3,3),[255,255,255,255],'interior pixels outside the inner-shadow edge remain unchanged');
+ assert.ok(pixel(1,3)[0]<255,'inner shadow darkens the inside edge');
+});
+test('bevel is rasterized as directional highlight and shadow within source alpha',()=>{
+ const data=shadowFixture(7,7,Array.from({length:25},(_,i)=>[i%5+1,Math.floor(i/5)+1,[128,128,128,255]]));
+ const result=rasterizeLayerEffects({width:7,height:7,data,effects:{bevel:{
+  enabled:true,style:'inner bevel',technique:'smooth',direction:'up',size:{value:1,units:'Pixels'},
+  angle:0,altitude:45,strength:100,useGlobalLight:false,useShape:false,useTexture:false,
+  highlightBlendMode:'screen',highlightColor:{r:255,g:255,b:255},highlightOpacity:1,
+  shadowBlendMode:'multiply',shadowColor:{r:0,g:0,b:0},shadowOpacity:1,
+  contour:{name:'Linear',curve:[{x:0,y:0},{x:255,y:255}]},antialiasGloss:false,soften:{value:0,units:'Pixels'}
+ }}});
+ assert.deepEqual(result.unsupported,[]);
+ assert.deepEqual(result.applied,['bevel']);
+ assert.equal(result.width,7);assert.equal(result.height,7);
+ const pixel=(x,y)=>Array.from(result.data.slice((y*7+x)*4,(y*7+x)*4+4));
+ assert.notDeepEqual(pixel(1,3),[128,128,128,255],'directional bevel modifies the inside edge');
+ assert.deepEqual(pixel(3,3),[128,128,128,255],'bevel does not tint the flat interior');
+});
+test('inner shadow and bevel remain fail-closed for unsupported blend and technique modes',()=>{
+ const data=shadowFixture(1,1,[[0,0,[255,255,255,255]]]);
+ const inner=rasterizeLayerEffects({width:1,height:1,data,effects:{innerShadow:{enabled:true,blendMode:'multiply'}}});
+ assert.deepEqual(inner.unsupported,['innerShadow: blendMode=multiply']);
+ const bevel=rasterizeLayerEffects({width:1,height:1,data,effects:{bevel:{enabled:true,style:'outer bevel'}}});
+ assert.deepEqual(bevel.unsupported,['bevel: unsupported bevel style outer bevel']);
+});
+
+test('Photoshop fill overlays render before bevel and inner shadows',()=>{
+ const data=shadowFixture(7,7,Array.from({length:25},(_,i)=>[i%5+1,Math.floor(i/5)+1,[255,255,255,255]]));
+ const result=rasterizeLayerEffects({width:7,height:7,data,effects:{
+  innerShadow:[{enabled:true,blendMode:'normal',color:{r:0,g:0,b:0},opacity:1,angle:90,
+   distance:{value:0,units:'Pixels'},choke:{value:100,units:'Pixels'},size:{value:1,units:'Pixels'},
+   contour:{name:'Linear',curve:[{x:0,y:0},{x:255,y:255}]},noise:0}],
+  gradientOverlay:{enabled:true,type:'linear',angle:0,scale:100,opacity:1,gradient:{type:'solid',
+   colorStops:[{location:0,color:{r:255,g:0,b:0}},{location:4096,color:{r:255,g:0,b:0}}],opacityStops:[]}}
+ }});
+ assert.deepEqual(result.unsupported,[]);
+ assert.deepEqual(result.applied,['gradientOverlay','innerShadow']);
+ const pixel=(x,y)=>Array.from(result.data.slice((y*7+x)*4,(y*7+x)*4+4));
+ assert.deepEqual(pixel(3,3),[255,0,0,255]);
+ assert.ok(pixel(1,3)[0]<255,'inner shadow must remain visible above the gradient overlay');
+});
