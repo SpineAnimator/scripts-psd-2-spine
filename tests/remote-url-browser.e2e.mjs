@@ -5,7 +5,7 @@ import { extname, resolve, sep } from "node:path";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const root = resolve(process.cwd());
-const fixtureUrl = "https://raw.githubusercontent.com/Agamnentzar/ag-psd/b6c0a36d7792c1a87cf32573f52cabd1fa0dbf63/test/read/group-drop-shadows/src.psd";
+const fixtureUrl = "https://raw.githubusercontent.com/Agamnentzar/ag-psd/b6c0a36d7792c1a87cf32573f52cabd1fa0dbf63/test/read/layers/src.psd";
 const mime = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8"};
 const server = createServer((req,res)=>{
   try{
