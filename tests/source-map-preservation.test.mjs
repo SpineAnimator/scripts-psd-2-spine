@@ -66,7 +66,7 @@ test('translucent groups are allowed only when child alpha is disjoint',()=>{
   assert.match(app,/function renderIsolatedGroup\(group\)/);
   assert.match(app,/isIsolatedGroupComposite:true/);
   assert.match(app,/record\.kind='group-composite'/);
-  assert.match(app,/compositeIsolatedGroup\(\[\{x:0,y:0,width:inner\.width,height:inner\.height,data\}\],inner\.width,inner\.height,opacity\)/);
+  assert.match(app,/compositeIsolatedGroup\(\s*\[\{x:0,y:0,width:inner\.width,height:inner\.height,data\}\],inner\.width,inner\.height,opacity\)/);
   assert.doesNotMatch(app,/isolated group opacity overlaps child pixels; independent Spine attachments cannot preserve Photoshop compositing/);
 });
 
