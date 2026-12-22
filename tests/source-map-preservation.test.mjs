@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const app = readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const deploy = readFileSync(new URL('../.github/workflows/deploy-pages.yml', import.meta.url), 'utf8');
 
 test('hidden layers and hidden folders are excluded as a mandatory import invariant', () => {
   assert.match(app, /SASourceVisibility/);
@@ -83,4 +84,15 @@ test('isolated group opacity is distributed only when visible child alpha does n
 test('nested isolated groups are not translated twice after full-canvas compositing',()=>{
   assert.match(app,/const isNestedGroup=Array\.isArray\(node\.children\)&&node\.children\.length>0/);
   assert.match(app,/x:isNestedGroup\?0:Number\(node\.left\|\|0\),y:isNestedGroup\?0:Number\(node\.top\|\|0\)/);
+});
+
+test('vector masks and vector fills are accepted only when their visible alpha is already rasterized',()=>{
+  assert.match(page,/\.\/vector-mask\.js\?v=20261222b/);
+  assert.match(deploy,/vector-mask\.js/);
+  assert.match(app,/function vectorMaskIsBakedIntoPixels\(layer,source\)/);
+  assert.match(app,/window\.SAVectorMask\?\.maskContainsAlpha/);
+  assert.match(app,/const hasVectorMask=hasData\(layer\.vectorMask\),activeVectorMask=hasVectorMask&&layer\.vectorMask\.disable!==true/);
+  assert.match(app,/const bakedVectorMask=activeVectorMask&&vectorMaskIsBakedIntoPixels\(layer,source\)/);
+  assert.match(app,/vector fill or shape pixels are not proven rasterized/);
+  assert.match(app,/inspectFeatures\(layer,sourceName,rawCanvas\)/);
 });

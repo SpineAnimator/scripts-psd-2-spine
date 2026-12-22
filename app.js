@@ -190,13 +190,48 @@
       try{return !window.SAGroupComposition.hasOverlappingAlpha(rasterLayers);}
       catch(_){return false;}
     }
-    function inspectFeatures(layer,name){
+    function vectorMaskIsBakedIntoPixels(layer,source){
+      const mask=layer.vectorMask;
+      if(!hasData(mask)||mask.disable===true)return false;
+      try{
+      if(!source||mask.invert===true||mask.fillStartsWithAllPixels===true||
+         !Array.isArray(mask.paths)||mask.paths.length!==1)return false;
+      const definition=mask.paths[0],knots=definition?.knots||[];
+      if(definition.open===true||!['combine','union',undefined].includes(definition.operation)||knots.length<2)return false;
+      const left=Number(layer.left||0),top=Number(layer.top||0);
+      if(!Number.isFinite(left)||!Number.isFinite(top))return false;
+      const path=new Path2D();
+      const first=knots[0].points;
+      if(!Array.isArray(first)||first.length!==6||!first.every(Number.isFinite))return false;
+      path.moveTo(first[2]-left,first[3]-top);
+      for(let i=1;i<knots.length;i++){
+        const previous=knots[i-1].points,current=knots[i].points;
+        if(!Array.isArray(previous)||previous.length!==6||!previous.every(Number.isFinite)||
+           !Array.isArray(current)||current.length!==6||!current.every(Number.isFinite))return false;
+        path.bezierCurveTo(previous[4]-left,previous[5]-top,current[0]-left,current[1]-top,current[2]-left,current[3]-top);
+      }
+      const last=knots[knots.length-1].points;
+      if(!Array.isArray(last)||last.length!==6||!last.every(Number.isFinite))return false;
+      path.bezierCurveTo(last[4]-left,last[5]-top,first[0]-left,first[1]-top,first[2]-left,first[3]-top);
+      path.closePath();
+      const maskCanvas=document.createElement('canvas');maskCanvas.width=source.width;maskCanvas.height=source.height;
+      const context=maskCanvas.getContext('2d',{willReadFrequently:true});
+      context.fill(path,definition.fillRule==='even-odd'?'evenodd':'nonzero');
+      const sourcePixels=source.getContext('2d',{willReadFrequently:true}).getImageData(0,0,source.width,source.height).data;
+      const maskPixels=context.getImageData(0,0,source.width,source.height).data;
+      return !!window.SAVectorMask?.maskContainsAlpha(sourcePixels,maskPixels,source.width,source.height);
+      }catch(_){return false;}
+    }
+    function inspectFeatures(layer,name,source){
       const reasons=[];
       const blend=String(layer.blendMode||'normal').toLowerCase();
       if(layer.adjustment)addUnsupported(name,'adjustment layers are not supported');
       if(hasData(layer.text)||hasData(layer.textData)||hasData(layer.typeTool))addUnsupported(name,'text layers are not supported');
       if(hasData(layer.mask)||hasData(layer.userMask)||hasData(layer.realMask)||hasData(layer.layerMask))addUnsupported(name,'layer masks are not supported');
-      if(hasData(layer.vectorMask)||hasData(layer.vectorFill)||hasData(layer.shape))addUnsupported(name,'vector layers or vector masks are not supported');
+      const hasVectorMask=hasData(layer.vectorMask),activeVectorMask=hasVectorMask&&layer.vectorMask.disable!==true;
+      const bakedVectorMask=activeVectorMask&&vectorMaskIsBakedIntoPixels(layer,source);
+      if(activeVectorMask&&!bakedVectorMask)addUnsupported(name,'vector mask is not already baked into source alpha');
+      if((hasData(layer.vectorFill)||hasData(layer.shape))&&!bakedVectorMask)addUnsupported(name,'vector fill or shape pixels are not proven rasterized');
       if(hasData(layer.layerEffects)||hasData(layer.filterMask))addUnsupported(name,'legacy layer effects and filter masks are not supported');
       if(layer.clipping)addUnsupported(name,'clipping masks are not supported');
       if(blend&&!['normal','pass through','passthrough'].includes(blend))addUnsupported(name,'blend mode '+blend+' is not supported');
@@ -253,7 +288,7 @@
         }
         const tagMatch=sourceName.match(/\[(bone|slot|skin|mesh|linkedmesh|clip|overlay|merge|draworder|event)\]/i);
         if(tagMatch)addUnsupported(sourceName,'Legacy layer-export tag ['+tagMatch[1]+'] is not mapped by the browser exporter');
-        inspectFeatures(layer,sourceName);
+        inspectFeatures(layer,sourceName,rawCanvas);
         if(isGroup){
           if(hasData(layer.effects))addUnsupported(sourceName,'group layer effects are not supported by the raster attachment renderer');
           rows.push({type:'group',name:sourceName,depth,visible,sourceIndex:index});
