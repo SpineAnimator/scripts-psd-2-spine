@@ -38,6 +38,7 @@ try {
       children:[{
         name:"isolated half-opacity group",left:50,top:50,right:51,bottom:51,opacity:0.5,blendMode:"normal",children:[
           {name:"nested group",left:50,top:50,right:51,bottom:51,opacity:1,blendMode:"normal",children:[
+            {name:"[ignore] green marker",left:50,top:50,right:51,bottom:51,imageData:px([0,255,0,255])},
             {name:"top red",left:50,top:50,right:51,bottom:51,imageData:px([255,0,0,255])},
             {name:"bottom blue",left:50,top:50,right:51,bottom:51,imageData:px([0,0,255,255])}
           ]}
@@ -51,8 +52,9 @@ try {
     const parsed=window.agPsd.readPsd(bytes,{useImageData:true,skipThumbnail:true});
     const group=parsed.children[0];
     const nested=group.children[0];
-    const top=nested.children[0].imageData;
-    const bottom=nested.children[1].imageData;
+    const ignored=nested.children[0].imageData;
+    const top=nested.children[1].imageData;
+    const bottom=nested.children[2].imageData;
     const layers=[
       {x:50,y:50,width:1,height:1,data:bottom.data},
       {x:50,y:50,width:1,height:1,data:top.data}
@@ -66,16 +68,16 @@ try {
       nestedChildCount:nested.children.length,
       overlap,
       composite:Array.from(composite.slice(sample,sample+4)),
-      parsedChildAlpha:[top.data[3],bottom.data[3]],
+      parsedChildAlpha:[ignored.data[3],top.data[3],bottom.data[3]],
       psdBytes:Array.from(bytes)
     };
   });
   assert.ok(Math.abs(result.groupOpacity-(128/255))<1e-9,"ag-psd stores 50% opacity as byte 128/255");
   assert.equal(result.childCount,1);
-  assert.equal(result.nestedChildCount,2);
+  assert.equal(result.nestedChildCount,3);
   assert.equal(result.overlap,true,"nested fixture must contain genuinely overlapping opaque children");
-  assert.deepEqual(result.parsedChildAlpha,[255,255]);
-  assert.deepEqual(result.composite,[255,0,0,128],"nested group pixels must stay at their full-canvas offset and outer opacity must be applied once");
+  assert.deepEqual(result.parsedChildAlpha,[255,255,255]);
+  assert.deepEqual(result.composite,[255,0,0,128],"[ignore] children must be excluded while nested offsets and group opacity remain correct");
   const fixtureBuffer=Buffer.from(result.psdBytes);
   await page.locator("#sourceFile").setInputFiles({
     name:"isolated-group-overlap.psd",
