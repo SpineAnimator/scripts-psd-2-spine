@@ -98,11 +98,12 @@
     // actual non-transparent pixels never overlap. Otherwise Photoshop applies
     // opacity to the isolated group composite, not separately to each child.
     function canDistributeGroupOpacity(group,parentVisible){
+      if(String(group.blendMode||'normal').toLowerCase()==='pass through'||String(group.blendMode||'').toLowerCase()==='passthrough')return false;
       const rasterLayers=[];let totalPixels=0,failed=false;
       function collect(node,visible){
         if(failed)return;
         const nodeVisible=visibilityPolicy.isLayerVisible(node,visible);
-        if(!nodeVisible||/\\[ignore\\]/i.test(String(node.name||''))||
+        if(!nodeVisible||/\[ignore\]/i.test(String(node.name||''))||
           (ignoreBg&&((String(node.name||'').toLowerCase()==='background')||node.isBackground)))return;
         if(Array.isArray(node.children)&&node.children.length){
           for(const child of node.children)collect(child,nodeVisible);
