@@ -53,7 +53,8 @@ try {
       childCount:group.children.length,
       overlap,
       composite:Array.from(composite),
-      parsedChildAlpha:[top.data[3],bottom.data[3]]
+      parsedChildAlpha:[top.data[3],bottom.data[3]],
+      psdBytes:Array.from(bytes)
     };
   });
   assert.ok(Math.abs(result.groupOpacity-(128/255))<1e-9,"ag-psd stores 50% opacity as byte 128/255");
@@ -61,8 +62,27 @@ try {
   assert.equal(result.overlap,true,"fixture must contain genuinely overlapping opaque children");
   assert.deepEqual(result.parsedChildAlpha,[255,255]);
   assert.deepEqual(result.composite,[255,0,0,128],"opacity must be applied once after the isolated group is composited");
+  const fixtureBuffer=Buffer.from(result.psdBytes);
+  await page.locator("#sourceFile").setInputFiles({
+    name:"isolated-group-overlap.psd",
+    mimeType:"image/vnd.adobe.photoshop",
+    buffer:fixtureBuffer
+  });
+  await page.waitForFunction(()=>{
+    const status=document.querySelector("#leftStatus")?.textContent||"";
+    return status.includes("Composite audit:")||status.includes("unsupported PSD features")||
+      status.includes("isolated group could not be composited safely")||
+      status.includes("PREPARE FAILED");
+  },{timeout:15000});
+  const appStatus=await page.locator("#leftStatus").textContent();
+  const warning=await page.locator("#layerWarning").textContent();
+  const layerCount=await page.locator("#layerCount").textContent();
+  assert.match(appStatus,/reconstructed 1 visible raster layers/,"overlapping isolated group must become one Spine attachment");
+  assert.match(appStatus,/Composite audit: exact/,"single group attachment must reproduce the PSD merged composite exactly");
+  assert.equal(warning,"");
+  assert.match(layerCount,/1 raster/);
   assert.deepEqual(errors,[]);
-  console.log("ISOLATED_GROUP_PSD_E2E_PASS "+JSON.stringify(result));
+  console.log("ISOLATED_GROUP_PSD_E2E_PASS "+JSON.stringify({...result,psdBytes:undefined,appStatus,layerCount}));
 } finally {
   await browser.close();
   await new Promise(resolveClose=>server.close(resolveClose));
