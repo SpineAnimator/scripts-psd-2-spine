@@ -68,3 +68,12 @@ test('PSD top-to-bottom child arrays must be reversed before source-over composi
   // ag-psd exposes PSD children top-to-bottom; compositor input is back-to-front.
   assert.deepEqual(Array.from(compositeIsolatedGroup([bottom,top],1,1,1)),[255,0,0,255]);
 });
+
+test('normalizes ag-psd 0..255 group opacity as well as normalized 0..1 opacity',()=>{
+  const {hasNonUnitGroupOpacity}=require('../group-composition.js');
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:255}),false);
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:128}),true);
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:0}),true);
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:1}),false);
+  assert.equal(hasNonUnitGroupOpacity({children:[{}],opacity:0.5}),true);
+});
