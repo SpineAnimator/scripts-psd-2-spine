@@ -48,7 +48,8 @@
   }
   function hasNonUnitGroupOpacity(layer){
     if(!layer||!Array.isArray(layer.children)||layer.children.length===0)return false;
-    const opacity=layer.opacity===undefined?1:Number(layer.opacity);
+    const rawOpacity=layer.opacity===undefined?1:Number(layer.opacity);
+    const opacity=rawOpacity<=1?rawOpacity:rawOpacity/255;
     return !Number.isFinite(opacity)||opacity<0||opacity>1||opacity!==1;
   }
   const api={hasOverlappingAlpha,compositeIsolatedGroup,hasNonUnitGroupOpacity};
