@@ -29,14 +29,18 @@ try {
   await page.waitForFunction(()=>!!window.agPsd?.writePsd&&!!window.agPsd?.readPsd&&!!window.SAGroupComposition);
   const result=await page.evaluate(()=>{
     const px=(rgba)=>({width:1,height:1,data:Uint8Array.from(rgba)});
+    const merged=new Uint8Array(300*200*4);
+    merged.set([255,0,0,128],(50*300+50)*4);
     const source={
-      width:1,height:1,
-      // Supply the authoritative merged composite; ag-psd otherwise writes a default opaque-black composite.
-      imageData:px([255,0,0,128]),
+      width:300,height:200,
+      // Authoritative merged pixel is at a non-zero canvas offset to catch nested-group double translation.
+      imageData:{width:300,height:200,data:merged},
       children:[{
-        name:"isolated half-opacity group",opacity:0.5,blendMode:"normal",children:[
-          {name:"top red",left:0,top:0,right:1,bottom:1,imageData:px([255,0,0,255])},
-          {name:"bottom blue",left:0,top:0,right:1,bottom:1,imageData:px([0,0,255,255])}
+        name:"isolated half-opacity group",left:50,top:50,right:51,bottom:51,opacity:0.5,blendMode:"normal",children:[
+          {name:"nested group",left:50,top:50,right:51,bottom:51,opacity:1,blendMode:"normal",children:[
+            {name:"top red",left:50,top:50,right:51,bottom:51,imageData:px([255,0,0,255])},
+            {name:"bottom blue",left:50,top:50,right:51,bottom:51,imageData:px([0,0,255,255])}
+          ]}
         ]
       }]
     };
@@ -46,28 +50,32 @@ try {
     const bytes=written instanceof ArrayBuffer ? new Uint8Array(written) : ArrayBuffer.isView(written) ? new Uint8Array(written.buffer,written.byteOffset,written.byteLength) : new Uint8Array(written);
     const parsed=window.agPsd.readPsd(bytes,{useImageData:true,skipThumbnail:true});
     const group=parsed.children[0];
-    const top=group.children[0].imageData;
-    const bottom=group.children[1].imageData;
+    const nested=group.children[0];
+    const top=nested.children[0].imageData;
+    const bottom=nested.children[1].imageData;
     const layers=[
-      {x:0,y:0,width:1,height:1,data:bottom.data},
-      {x:0,y:0,width:1,height:1,data:top.data}
+      {x:50,y:50,width:1,height:1,data:bottom.data},
+      {x:50,y:50,width:1,height:1,data:top.data}
     ];
     const overlap=window.SAGroupComposition.hasOverlappingAlpha(layers);
-    const composite=window.SAGroupComposition.compositeIsolatedGroup(layers,1,1,group.opacity);
+    const composite=window.SAGroupComposition.compositeIsolatedGroup(layers,300,200,group.opacity);
+    const sample=(50*300+50)*4;
     return {
       groupOpacity:group.opacity,
       childCount:group.children.length,
+      nestedChildCount:nested.children.length,
       overlap,
-      composite:Array.from(composite),
+      composite:Array.from(composite.slice(sample,sample+4)),
       parsedChildAlpha:[top.data[3],bottom.data[3]],
       psdBytes:Array.from(bytes)
     };
   });
   assert.ok(Math.abs(result.groupOpacity-(128/255))<1e-9,"ag-psd stores 50% opacity as byte 128/255");
-  assert.equal(result.childCount,2);
-  assert.equal(result.overlap,true,"fixture must contain genuinely overlapping opaque children");
+  assert.equal(result.childCount,1);
+  assert.equal(result.nestedChildCount,2);
+  assert.equal(result.overlap,true,"nested fixture must contain genuinely overlapping opaque children");
   assert.deepEqual(result.parsedChildAlpha,[255,255]);
-  assert.deepEqual(result.composite,[255,0,0,128],"opacity must be applied once after the isolated group is composited");
+  assert.deepEqual(result.composite,[255,0,0,128],"nested group pixels must stay at their full-canvas offset and outer opacity must be applied once");
   const fixtureBuffer=Buffer.from(result.psdBytes);
   await page.locator("#sourceFile").setInputFiles({
     name:"isolated-group-overlap.psd",
